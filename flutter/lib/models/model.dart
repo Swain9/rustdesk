@@ -2597,18 +2597,26 @@ class CanvasModel with ChangeNotifier {
     final dw = getDisplayWidth() * _scale;
     final dh = getDisplayHeight() * _scale;
 
-    // Dead zone width in logical pixels. Smaller = easier to trigger,
-    // larger = the pointer travels further before the canvas moves.
-    const edge = 64.0;
+    // Width of the strip along each border where the pointer counts as being
+    // pushed into that edge. Outside the strip the canvas stays still.
+    const edge = 5.0;
+    // Distance the canvas travels per pointer event once the pointer is fully
+    // pinned against the border. Kept independent from [edge] so that a narrow
+    // strip does not make panning slow.
+    const maxPan = 64.0;
+
+    // depth in [0, edge] -> pan distance in [0, maxPan], linear.
+    double ramp(double depth) =>
+        (maxPan * (depth / edge).clamp(0.0, 1.0)).toDouble();
 
     var dxOffset = 0.0;
     var dyOffset = 0.0;
 
     if (dw > size.width) {
       if (x < edge) {
-        dxOffset = edge - x; // positive: reveal content on the left
+        dxOffset = ramp(edge - x); // positive: reveal content on the left
       } else if (x > size.width - edge) {
-        dxOffset = size.width - edge - x; // negative: reveal right side
+        dxOffset = -ramp(x - (size.width - edge)); // negative: reveal right side
       }
       final loX = size.width - dw - _x;
       final hiX = -_x;
@@ -2616,9 +2624,9 @@ class CanvasModel with ChangeNotifier {
     }
     if (dh > size.height) {
       if (y < edge) {
-        dyOffset = edge - y;
+        dyOffset = ramp(edge - y);
       } else if (y > size.height - edge) {
-        dyOffset = size.height - edge - y;
+        dyOffset = -ramp(y - (size.height - edge));
       }
       final loY = size.height - dh - _y;
       final hiY = -_y;
