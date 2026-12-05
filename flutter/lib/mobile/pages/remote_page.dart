@@ -658,24 +658,18 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                     () => _showGestureHelp = !_showGestureHelp),
                               ),
                             ]) +
+                  // Chat and voice call are dropped from this build. The slot is
+                  // used for "show desktop" instead: Win+D on Windows, Super+D
+                  // on most Linux desktops.
                   (isWeb
                       ? []
                       : <Widget>[
-                          futureBuilder(
-                              future: gFFI.invokeMethod(
-                                  "get_value", "KEY_IS_SUPPORT_VOICE_CALL"),
-                              hasData: (isSupportVoiceCall) => IconButton(
-                                    color: Colors.white,
-                                    icon: isAndroid && isSupportVoiceCall
-                                        ? SvgPicture.asset('assets/chat.svg',
-                                            colorFilter: ColorFilter.mode(
-                                                Colors.white, BlendMode.srcIn))
-                                        : Icon(Icons.message),
-                                    onPressed: () =>
-                                        isAndroid && isSupportVoiceCall
-                                            ? showChatOptions(widget.id)
-                                            : onPressedTextChat(widget.id),
-                                  ))
+                          IconButton(
+                            color: Colors.white,
+                            icon: const Icon(Icons.desktop_windows),
+                            onPressed: () =>
+                                inputModel.inputKey('d', command: true),
+                          )
                         ]) +
                   [
                     IconButton(

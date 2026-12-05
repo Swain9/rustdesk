@@ -1339,7 +1339,16 @@ class InputModel {
   /// Send key stroke event.
   /// [down] indicates the key's state(down or up).
   /// [press] indicates a click event(down and up).
-  void inputKey(String name, {bool? down, bool? press}) {
+  /// [alt], [ctrl], [shift] and [command] are OR-ed with the modifiers that are
+  /// currently held, so a caller can synthesize a shortcut (e.g. Win+D for
+  /// "show desktop") without touching the keyboard state.
+  void inputKey(String name,
+      {bool? down,
+      bool? press,
+      bool alt = false,
+      bool ctrl = false,
+      bool shift = false,
+      bool command = false}) {
     if (!keyboardPerm) return;
     if (isViewCamera) return;
     bind.sessionInputKey(
@@ -1347,10 +1356,10 @@ class InputModel {
         name: name,
         down: down ?? false,
         press: press ?? true,
-        alt: alt,
-        ctrl: ctrl,
-        shift: shift,
-        command: command);
+        alt: alt || this.alt,
+        ctrl: ctrl || this.ctrl,
+        shift: shift || this.shift,
+        command: command || this.command);
   }
 
   static Map<String, dynamic> getMouseEventMove() => {
