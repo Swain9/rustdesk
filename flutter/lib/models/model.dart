@@ -2559,7 +2559,12 @@ class CanvasModel with ChangeNotifier {
       return;
     }
 
-    // On mobile platforms, move the canvas with the cursor.
+    if (isMobile) {
+      _edgeTractionMouse(x, y);
+      return;
+    }
+
+    // On desktop platforms, move the canvas with the cursor.
     final dw = getDisplayWidth() * _scale;
     final dh = getDisplayHeight() * _scale;
     var dxOffset = 0;
@@ -2583,6 +2588,48 @@ class CanvasModel with ChangeNotifier {
     if (dxOffset != 0 || dyOffset != 0) {
       notifyListeners();
     }
+  }
+
+  /// Mobile only: keep the canvas still while the pointer moves inside the
+  /// viewport, and pan it only after the pointer is pushed into the edge dead
+  /// zone. See https://github.com/rustdesk/rustdesk/issues/997
+  void _edgeTractionMouse(double x, double y) {
+    final dw = getDisplayWidth() * _scale;
+    final dh = getDisplayHeight() * _scale;
+
+    // Dead zone width in logical pixels. Smaller = easier to trigger,
+    // larger = the pointer travels further before the canvas moves.
+    const edge = 64.0;
+
+    var dxOffset = 0.0;
+    var dyOffset = 0.0;
+
+    if (dw > size.width) {
+      if (x < edge) {
+        dxOffset = edge - x; // positive: reveal content on the left
+      } else if (x > size.width - edge) {
+        dxOffset = size.width - edge - x; // negative: reveal right side
+      }
+      final loX = size.width - dw - _x;
+      final hiX = -_x;
+      if (hiX > loX) dxOffset = dxOffset.clamp(loX, hiX).toDouble();
+    }
+    if (dh > size.height) {
+      if (y < edge) {
+        dyOffset = edge - y;
+      } else if (y > size.height - edge) {
+        dyOffset = size.height - edge - y;
+      }
+      final loY = size.height - dh - _y;
+      final hiY = -_y;
+      if (hiY > loY) dyOffset = dyOffset.clamp(loY, hiY).toDouble();
+    }
+
+    if (dxOffset == 0 && dyOffset == 0) return;
+
+    _x += dxOffset;
+    _y += dyOffset;
+    notifyListeners();
   }
 
   void initializeEdgeScrollFallback(TickerProvider tickerProvider) {
