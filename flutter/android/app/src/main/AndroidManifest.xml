@@ -6,17 +6,26 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:node="remove" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+    <!--
+        This build is control-only: it drives a remote desktop but never hosts
+        one. Everything a host needs is deliberately not requested here, so the
+        platform cannot hand us screen capture, microphone or boot autostart:
+
+          RECORD_AUDIO                      host mic capture, controller voice call
+          FOREGROUND_SERVICE_MEDIA_PROJECTION  host screen capture
+          FOREGROUND_SERVICE_MICROPHONE     host mic capture
+          RECEIVE_BOOT_COMPLETED            host autostart on boot
+          REQUEST_IGNORE_BATTERY_OPTIMIZATIONS  keep the host alive in background
+
+        The matching capture paths self-refuse in MainService, so no code path
+        can end up calling startForeground() with an undeclared type.
+    -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <queries>
@@ -33,17 +42,12 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true">
 
-        <receiver
-            android:name=".BootReceiver"
-            android:enabled="true"
-            android:exported="true">
-            <intent-filter android:priority="1000">
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
-                <!--ACTION_BOOT_COMPLETED for debug test on no root device-->
-                <action android:name="com.carriez.flutter_hbb.DEBUG_BOOT_COMPLETED" />
-            </intent-filter>
-        </receiver>
+        <!--
+            BootReceiver was removed together with RECEIVE_BOOT_COMPLETED. It was
+            exported and also listened for the custom DEBUG_BOOT_COMPLETED
+            action, which any installed app could broadcast to start the host
+            service. Control-only builds never need to start on boot.
+        -->
 
         <service
             android:name=".InputService"
@@ -92,7 +96,7 @@
             android:name=".MainService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="specialUse|mediaProjection|microphone">
+            android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="@string/foreground_service_special_use_subtype" />

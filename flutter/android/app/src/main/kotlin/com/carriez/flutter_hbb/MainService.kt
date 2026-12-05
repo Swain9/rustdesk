@@ -874,12 +874,10 @@ class MainService : Service() {
             // Keep a valid FGS type while the unattended host is idle and no capture type is active.
             serviceType = serviceType or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         }
-        if (mediaProjectionForegroundService) {
-            serviceType = serviceType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && microphoneForegroundService) {
-            serviceType = serviceType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-        }
+        // Control-only build: the mediaProjection and microphone types are no
+        // longer declared in the manifest, so asking for them here would throw
+        // IllegalArgumentException from startForeground(). The capture entry
+        // points refuse earlier, see updateForegroundServiceTypes().
         return serviceType
     }
 
@@ -895,6 +893,15 @@ class MainService : Service() {
         mediaProjectionEnabled: Boolean,
         microphoneEnabled: Boolean,
     ): Boolean {
+        // Control-only build: screen capture and microphone capture are not
+        // available, because the matching foreground service types and
+        // permissions are not declared. Refuse before a capture is half-started
+        // so callers take their own cleanup path instead of running a projection
+        // that the platform will reject.
+        if (mediaProjectionEnabled || microphoneEnabled) {
+            Log.d(logTag, "Capture is disabled in this control-only build")
+            return false
+        }
         if (mediaProjectionForegroundService == mediaProjectionEnabled &&
             microphoneForegroundService == microphoneEnabled) {
             return true
