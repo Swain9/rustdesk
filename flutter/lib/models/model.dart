@@ -2278,6 +2278,18 @@ class CanvasModel with ChangeNotifier {
   // after showing the soft keyboard.
   bool isMobileCanvasChanged = false;
 
+  // Damping state for [_edgeTractionMouse]. A pointer reaches a border within
+  // one or two events, so a fixed pan distance per event made the canvas jump
+  // the moment the pointer touched the edge. Panning is therefore speed based:
+  // the distance travelled per event depends on how deep the pointer is pushed
+  // and on how long it has been pushing. Time is used instead of an event count
+  // so the feel does not depend on the pointer's report rate.
+  //
+  // `_edgeTractionRamp` is the ramped-up fraction in [0, 1], `_edgeTractionLastEventMs`
+  // is the timestamp of the previous pointer event used to derive the frame time.
+  double _edgeTractionRamp = 0.0;
+  int _edgeTractionLastEventMs = 0;
+
   final ScrollController _horizontal = ScrollController();
   final ScrollController _vertical = ScrollController();
 
@@ -2302,7 +2314,16 @@ class CanvasModel with ChangeNotifier {
   void setLocked(bool value) {
     if (_locked == value) return;
     _locked = value;
+    // Start from a clean ramp in both directions: locking mid-push must not
+    // leave accumulated speed behind for the next unlock, and unlocking must
+    // not resume at full speed.
+    _resetEdgeTraction();
     notifyListeners();
+  }
+
+  void _resetEdgeTraction() {
+    _edgeTractionRamp = 0.0;
+    _edgeTractionLastEventMs = 0;
   }
 
   _resetScroll() => setScrollPercent(0.0, 0.0);
@@ -2593,41 +2614,117 @@ class CanvasModel with ChangeNotifier {
   /// Mobile only: keep the canvas still while the pointer moves inside the
   /// viewport, and pan it only after the pointer is pushed into the edge dead
   /// zone. See https://github.com/rustdesk/rustdesk/issues/997
+  ///
+  /// The canvas is locked via [locked], in which case the pointer keeps moving
+  /// over a frozen viewport.
+  ///
+  /// Panning is speed based instead of a fixed step per pointer event. Two
+  /// factors shape that speed:
+  ///
+  /// * how deep the pointer sits inside the `edgeThickness` strip, squared, so
+  ///   a pointer that merely grazes the strip only nudges the canvas and only a
+  ///   pointer pinned against the border pans at `maxSpeed`;
+  /// * how long the pointer has been pushing without interruption, ramped up
+  ///   over `rampUpMs`, so the canvas eases in from `rampFloor` of the speed
+  ///   instead of snapping to full speed on first contact.
+  ///
+  /// The ramp decays over `rampDownMs` once the pointer leaves the strip, and
+  /// is dropped entirely when no pointer event arrives for `rampIdleMs`. That
+  /// is what keeps a pointer that merely rests near a border from drifting the
+  /// view away: without fresh outward pushes there is no speed to speak of.
   void _edgeTractionMouse(double x, double y) {
+    if (locked) return;
+    if (!x.isFinite || !y.isFinite) return;
+
     final dw = getDisplayWidth() * _scale;
     final dh = getDisplayHeight() * _scale;
 
     // Width of the strip along each border where the pointer counts as being
     // pushed into that edge. Outside the strip the canvas stays still.
-    const edge = 5.0;
-    // Distance the canvas travels per pointer event once the pointer is fully
-    // pinned against the border. Kept independent from [edge] so that a narrow
-    // strip does not make panning slow.
-    const maxPan = 64.0;
+    const edgeThickness = 5.0;
+    // Pan speed in logical pixels per second once the pointer is fully pinned
+    // against a border and the ramp has reached its maximum.
+    const maxSpeed = 1400.0;
+    // How long the pointer has to keep pushing before [maxSpeed] is reached.
+    const rampUpMs = 260.0;
+    // How long the speed takes to fall back to zero after the push stops.
+    const rampDownMs = 110.0;
+    // Pointer event gap above which the push is considered interrupted. A mouse
+    // held still at a border stops reporting moves, so a long gap means the
+    // user is not pushing any more.
+    const rampIdleMs = 200.0;
+    // Upper bound for a single step, so a dropped frame cannot make the canvas
+    // jump.
+    const maxStepMs = 40.0;
+    // Fraction of [maxSpeed] available before any ramp has built up. Keeping it
+    // well below 1 is what makes the first contact feel gentle.
+    const rampFloor = 0.18;
 
-    // depth in [0, edge] -> pan distance in [0, maxPan], linear.
-    double ramp(double depth) =>
-        (maxPan * (depth / edge).clamp(0.0, 1.0)).toDouble();
+    // Signed depth of the pointer inside its strip, in [-1, 1]. Zero means the
+    // pointer is not in the strip, 1 means pinned to the low border, -1 pinned
+    // to the high border. The sign doubles as the pan direction: revealing
+    // content on the left means moving the canvas right, hence positive.
+    var depthX = 0.0;
+    var depthY = 0.0;
+    if (dw > size.width) {
+      if (x < edgeThickness) {
+        depthX = ((edgeThickness - x) / edgeThickness).clamp(0.0, 1.0).toDouble();
+      } else if (x > size.width - edgeThickness) {
+        depthX = -((x - (size.width - edgeThickness)) / edgeThickness)
+            .clamp(0.0, 1.0)
+            .toDouble();
+      }
+    }
+    if (dh > size.height) {
+      if (y < edgeThickness) {
+        depthY = ((edgeThickness - y) / edgeThickness).clamp(0.0, 1.0).toDouble();
+      } else if (y > size.height - edgeThickness) {
+        depthY = -((y - (size.height - edgeThickness)) / edgeThickness)
+            .clamp(0.0, 1.0)
+            .toDouble();
+      }
+    }
 
-    var dxOffset = 0.0;
-    var dyOffset = 0.0;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final lastMs = _edgeTractionLastEventMs;
+    _edgeTractionLastEventMs = nowMs;
+
+    var stepMs = lastMs == 0 ? 0.0 : (nowMs - lastMs).toDouble();
+    if (stepMs < 0 || stepMs > rampIdleMs) {
+      // Interrupted push: restart from the bottom of the ramp rather than
+      // applying the whole idle gap at once.
+      _edgeTractionRamp = 0.0;
+      stepMs = 16.0;
+    }
+    stepMs = stepMs.clamp(0.0, maxStepMs).toDouble();
+
+    if (depthX != 0.0 || depthY != 0.0) {
+      _edgeTractionRamp += stepMs / rampUpMs;
+      if (_edgeTractionRamp > 1.0) _edgeTractionRamp = 1.0;
+    } else {
+      _edgeTractionRamp -= stepMs / rampDownMs;
+      if (_edgeTractionRamp < 0.0) _edgeTractionRamp = 0.0;
+    }
+    final speedScale = rampFloor + (1.0 - rampFloor) * _edgeTractionRamp;
+
+    // Depth is squared so that grazing the strip is a nudge and only a pointer
+    // pinned against the border pans at full speed.
+    double offsetFor(double depth) {
+      if (depth == 0.0) return 0.0;
+      final amount =
+          depth * depth * maxSpeed * speedScale * (stepMs / 1000.0);
+      return depth.isNegative ? -amount : amount;
+    }
+
+    var dxOffset = offsetFor(depthX);
+    var dyOffset = offsetFor(depthY);
 
     if (dw > size.width) {
-      if (x < edge) {
-        dxOffset = ramp(edge - x); // positive: reveal content on the left
-      } else if (x > size.width - edge) {
-        dxOffset = -ramp(x - (size.width - edge)); // negative: reveal right side
-      }
       final loX = size.width - dw - _x;
       final hiX = -_x;
       if (hiX > loX) dxOffset = dxOffset.clamp(loX, hiX).toDouble();
     }
     if (dh > size.height) {
-      if (y < edge) {
-        dyOffset = ramp(edge - y);
-      } else if (y > size.height - edge) {
-        dyOffset = -ramp(y - (size.height - edge));
-      }
       final loY = size.height - dh - _y;
       final hiY = -_y;
       if (hiY > loY) dyOffset = dyOffset.clamp(loY, hiY).toDouble();
@@ -2637,6 +2734,9 @@ class CanvasModel with ChangeNotifier {
 
     _x += dxOffset;
     _y += dyOffset;
+    // Same bookkeeping as panX/panY: the view was moved deliberately, so it
+    // must not be reset when the soft keyboard changes the viewport.
+    isMobileCanvasChanged = true;
     notifyListeners();
   }
 
@@ -2827,6 +2927,7 @@ class CanvasModel with ChangeNotifier {
     _y = 0;
     _scale = 1.0;
     _locked = false;
+    _resetEdgeTraction();
     _lastViewStyle = ViewStyle.defaultViewStyle();
     _timerMobileFocusCanvasCursor?.cancel();
     _timerMobileRestoreCanvasOffset?.cancel();
