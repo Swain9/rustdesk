@@ -2651,8 +2651,10 @@ class CanvasModel with ChangeNotifier {
     const rampDownMs = 110.0;
     // Pointer event gap above which the push is considered interrupted. A mouse
     // held still at a border stops reporting moves, so a long gap means the
-    // user is not pushing any more.
-    const rampIdleMs = 200.0;
+    // user is not pushing any more. It has to stay above a human's cadence for
+    // discrete pushes, otherwise every push restarts from the bottom of the
+    // ramp and crossing the screen takes dozens of them.
+    const rampIdleMs = 450.0;
     // Upper bound for a single step, so a dropped frame cannot make the canvas
     // jump.
     const maxStepMs = 40.0;
@@ -2668,7 +2670,9 @@ class CanvasModel with ChangeNotifier {
     var depthY = 0.0;
     if (dw > size.width) {
       if (x < edgeThickness) {
-        depthX = ((edgeThickness - x) / edgeThickness).clamp(0.0, 1.0).toDouble();
+        depthX = ((edgeThickness - x) / edgeThickness)
+            .clamp(0.0, 1.0)
+            .toDouble();
       } else if (x > size.width - edgeThickness) {
         depthX = -((x - (size.width - edgeThickness)) / edgeThickness)
             .clamp(0.0, 1.0)
@@ -2677,7 +2681,9 @@ class CanvasModel with ChangeNotifier {
     }
     if (dh > size.height) {
       if (y < edgeThickness) {
-        depthY = ((edgeThickness - y) / edgeThickness).clamp(0.0, 1.0).toDouble();
+        depthY = ((edgeThickness - y) / edgeThickness)
+            .clamp(0.0, 1.0)
+            .toDouble();
       } else if (y > size.height - edgeThickness) {
         depthY = -((y - (size.height - edgeThickness)) / edgeThickness)
             .clamp(0.0, 1.0)
