@@ -661,14 +661,28 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                   // Chat and voice call are dropped from this build. The slot is
                   // used for "show desktop" instead: Win+D on Windows, Super+D
                   // on most Linux desktops.
+                  //
+                  // ExcludeFocus matters here: hardware keys are delivered by
+                  // RawKeyFocusScope through _physicalFocusNode, so a focusable
+                  // widget in this bar can take the primary focus away and every
+                  // later key press is dropped silently until the session is
+                  // reconnected.
                   (isWeb
                       ? []
                       : <Widget>[
-                          IconButton(
-                            color: Colors.white,
-                            icon: const Icon(Icons.desktop_windows),
-                            onPressed: () =>
-                                inputModel.inputKey('d', command: true),
+                          ExcludeFocus(
+                            child: IconButton(
+                              color: Colors.white,
+                              icon: const Icon(Icons.desktop_windows),
+                              onPressed: () {
+                                inputModel.inputKey('d', command: true);
+                                // If the tap did move focus anyway, hand it back.
+                                // Skip it while the soft keyboard owns the focus.
+                                if (!_mobileFocusNode.hasFocus) {
+                                  _physicalFocusNode.requestFocus();
+                                }
+                              },
+                            ),
                           )
                         ]) +
                   [
