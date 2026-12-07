@@ -6,19 +6,36 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:node="remove" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+
     <!--
-        This build is control-only: it drives a remote desktop but never hosts
-        one. Everything a host needs is deliberately not requested here, so the
-        platform cannot hand us screen capture, microphone or boot autostart:
+        Control-only build. This app drives a remote desktop; it never hosts one.
+        The host chain is removed rather than merely disabled, so nothing in the
+        APK can capture this screen, inject input, or register the device with a
+        rendezvous server:
 
-          RECORD_AUDIO                      host mic capture, controller voice call
+          InputService                          accessibility input injection
+          MainService                           screen/mic capture & FFI.startServer
+          PermissionRequestTransparentActivity  MediaProjection consent dialog
+          FloatingWindowService                 "being controlled" overlay
+          BootReceiver                          host autostart on boot
+
+        Consequently these permissions are no longer declared either:
+
+          RECORD_AUDIO                         host mic capture, controller voice call
           FOREGROUND_SERVICE_MEDIA_PROJECTION  host screen capture
-          FOREGROUND_SERVICE_MICROPHONE     host mic capture
-          RECEIVE_BOOT_COMPLETED            host autostart on boot
-          REQUEST_IGNORE_BATTERY_OPTIMIZATIONS  keep the host alive in background
+          FOREGROUND_SERVICE_MICROPHONE        host mic capture
+          RECEIVE_BOOT_COMPLETED               host autostart on boot
+          REQUEST_IGNORE_BATTERY_OPTIMIZATIONS keep the host alive in background
+          SYSTEM_ALERT_WINDOW                  host floating overlay only
 
-        The matching capture paths self-refuse in MainService, so no code path
-        can end up calling startForeground() with an undeclared type.
+        FOREGROUND_SERVICE / FOREGROUND_SERVICE_SPECIAL_USE are kept on purpose:
+        no component here starts a foreground service any more, but leaving them
+        declared cannot fail a build or leak a capability, while dropping them
+        would turn any future startForeground() in a dependency into a runtime
+        SecurityException.
+
+        The controller side still initialises through MainApplication.onCreate(),
+        which is where FFI.onAppStart() lives -- it never went through MainService.
     -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -26,7 +43,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <queries>
         <intent>
@@ -43,26 +59,11 @@
         android:supportsRtl="true">
 
         <!--
-            BootReceiver was removed together with RECEIVE_BOOT_COMPLETED. It was
+            BootReceiver is gone together with RECEIVE_BOOT_COMPLETED. It was
             exported and also listened for the custom DEBUG_BOOT_COMPLETED
             action, which any installed app could broadcast to start the host
             service. Control-only builds never need to start on boot.
         -->
-
-        <service
-            android:name=".InputService"
-            android:enabled="true"
-            android:exported="false"
-            android:label="RustDesk Input"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/accessibility_service_config" />
-        </service>
 
         <activity
             android:name=".MainActivity"
@@ -86,25 +87,6 @@
                 <data android:scheme="rustdesk" />
             </intent-filter>
         </activity>
-
-        <activity
-            android:name=".PermissionRequestTransparentActivity"
-            android:excludeFromRecents="true"
-            android:theme="@style/Transparent" />
-
-        <service
-            android:name=".MainService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="@string/foreground_service_special_use_subtype" />
-        </service>
-
-        <service
-            android:name=".FloatingWindowService"
-            android:enabled="true" />
 
         <!--
  Don't delete the meta-data below.

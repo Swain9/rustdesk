@@ -440,6 +440,11 @@ class ServerModel with ChangeNotifier {
 
   /// Start the screen sharing service.
   Future<void> startService() async {
+    // Android is a control-only build: the native host chain (MainService,
+    // InputService, capture) is gone. `bind.mainStartService()` below is what
+    // would register this device with the rendezvous server, so the funnel is
+    // closed here as well -- a leftover caller must not be able to revive it.
+    if (isAndroid) return;
     _isStart = true;
     notifyListeners();
     parent.target?.ffiModel.updateEventListener(parent.target!.sessionId, "");

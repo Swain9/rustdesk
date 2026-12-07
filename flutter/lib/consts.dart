@@ -9,6 +9,12 @@ export 'common/widgets/keyboard_shortcuts/shortcut_constants.dart';
 const int kMaxVirtualDisplayCount = 4;
 const int kAllVirtualDisplay = -1;
 
+/// This Android build drops the host chain entirely -- no screen capture, no
+/// accessibility input injection, no rendezvous registration (see
+/// AndroidManifest.xml and the removal of MainService/InputService). Host-facing
+/// settings are hidden rather than shown as toggles that can no longer act.
+const bool kAndroidControlOnly = true;
+
 const double kDesktopRemoteTabBarHeight = 28.0;
 const int kInvalidWindowId = -1;
 const int kMainWindowId = 0;
