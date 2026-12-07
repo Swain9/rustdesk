@@ -35,7 +35,7 @@
         SecurityException.
 
         The controller side still initialises through MainApplication.onCreate(),
-        which is where FFI.onAppStart() lives -- it never went through MainService.
+        which is where FFI.onAppStart() lives; it never went through MainService.
     -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
