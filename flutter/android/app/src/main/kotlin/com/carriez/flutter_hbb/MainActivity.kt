@@ -577,7 +577,9 @@ class MainActivity : FlutterActivity() {
                     // key that used to live here was voice-call support.
                     result.success(false)
                 }
-                "on_voice_call_started" -> result.success(true)
+                // No microphone is ever opened on this build, so report the
+                // call as "not started" rather than pretending it connected.
+                "on_voice_call_started" -> result.success(false)
                 "on_voice_call_closed" -> result.success(true)
                 else -> {
                     result.error("-1", "No such method", null)

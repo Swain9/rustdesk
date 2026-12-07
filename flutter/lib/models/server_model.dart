@@ -452,9 +452,6 @@ class ServerModel with ChangeNotifier {
     // ugly is here, because for desktop, below is useless
     await bind.mainStartService();
     updateClientState();
-    if (isAndroid) {
-      androidUpdatekeepScreenOn();
-    }
   }
 
   /// Stop the screen sharing service.

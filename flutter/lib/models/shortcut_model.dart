@@ -462,8 +462,9 @@ void registerSessionShortcutActions(
   // Toggle Voice Call — start when idle, hang up when active. Mirrors the
   // toolbar's `_VoiceCallMenu` state-driven button. Web bridge throws
   // UnimplementedError on both sessionRequestVoiceCall and
-  // sessionCloseVoiceCall; iOS has no audio capture implementation.
-  if (!isWeb && !isIOS) {
+  // sessionCloseVoiceCall; iOS has no audio capture implementation; Android
+  // ships without voice call entirely.
+  if (!isWeb && !isIOS && !isAndroid) {
     ffi.shortcutModel.register(kShortcutActionToggleVoiceCall, () {
       final status = ffi.chatModel.voiceCallStatus.value;
       if (status == VoiceCallStatus.connected ||
