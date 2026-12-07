@@ -218,7 +218,9 @@ class ShortcutModel {
       includeResetCanvasShortcut: isMobile,
       includePinToolbarShortcut: desktopLayout,
       includeViewModeShortcut: true,
-      includeVoiceCallShortcut: !isWeb && !isIOS,
+      // Android builds ship without voice call (no mic capture, no native
+      // plumbing), so the shortcut must not be offered or triggered there.
+      includeVoiceCallShortcut: !isWeb && !isIOS && !isAndroid,
       excludedActions: Set.unmodifiable({
         if (!isDesktop) ...[
           kShortcutActionSwitchDisplayAll,
