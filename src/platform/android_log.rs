@@ -25,8 +25,11 @@ const DEFAULT_LOG_FILE_COUNT: usize = 90;
 // The first bridge request initializes Kotlin's persisted log-folder selection.
 static PUBLIC_LOGS_ENABLED: AtomicBool = AtomicBool::new(true);
 
+// JNI name encodes the Kotlin package: com.swaingithub.toolbox.DocumentLogs.
+// Keep in sync with flutter/android/app/build.gradle "namespace" and the
+// `package` line in DocumentLogs.kt, or the link fails at first construction.
 #[no_mangle]
-pub extern "system" fn Java_com_carriez_flutter_1hbb_DocumentLogs_setEnabled(
+pub extern "system" fn Java_com_swaingithub_toolbox_DocumentLogs_setEnabled(
     _env: jni::JNIEnv,
     _instance: jni::objects::JObject,
     enabled: jni::sys::jboolean,
