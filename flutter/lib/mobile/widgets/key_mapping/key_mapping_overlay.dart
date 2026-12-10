@@ -18,6 +18,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'package:flutter_hbb/common.dart';
+import 'key_picker.dart';
+import 'layout_editor_sheet.dart';
 import 'control_dpad.dart';
 import 'control_joystick.dart';
 import 'control_key.dart';
@@ -47,7 +50,20 @@ class _KeyMappingOverlayState extends State<KeyMappingOverlay> {
   final Set<int> _pointers = <int>{};
 
   @override
+  void initState() {
+    super.initState();
+    // The layer paints straight out of layout.value, so an opacity change made
+    // from the menu has to come back as a rebuild here.
+    widget.model.layout.addListener(_onLayout);
+  }
+
+  void _onLayout() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    widget.model.layout.removeListener(_onLayout);
     _saveDebounce?.cancel();
     super.dispose();
   }
@@ -64,6 +80,12 @@ class _KeyMappingOverlayState extends State<KeyMappingOverlay> {
       c.x = (c.x + delta.dx / box.maxWidth).clamp(-0.1, 1.0).toDouble();
       c.y = (c.y + delta.dy / box.maxHeight).clamp(-0.1, 1.0).toDouble();
     });
+    _scheduleSave();
+  }
+
+  /// Writing on every drag frame would hammer the local option store; a short
+  /// debounce keeps the last position without the churn.
+  void _scheduleSave() {
     _saveDebounce?.cancel();
     _saveDebounce = Timer(const Duration(milliseconds: 400), () {
       unawaited(widget.model.save());
@@ -77,6 +99,102 @@ class _KeyMappingOverlayState extends State<KeyMappingOverlay> {
       // safe move: a stuck key on the remote is far worse than a dropped one.
       widget.model.releaseAll();
     }
+  }
+
+  MappingControl? get _selected {
+    final id = _selectedId;
+    if (id == null) return null;
+    for (final c in widget.model.layout.value.controls) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
+
+  void _addControl() {
+    final layout = widget.model.layout.value;
+    final id =
+        'c${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+    layout.controls.add(MappingControl(
+      id: id,
+      type: ControlType.key,
+      x: 0.42,
+      y: 0.42,
+      w: 0.13,
+      h: 0.13,
+      code: 'VK_SPACE',
+    ));
+    setState(() {});
+    _select(id);
+    unawaited(widget.model.save());
+  }
+
+  void _deleteSelected() {
+    final id = _selectedId;
+    if (id == null) return;
+    widget.model.layout.value.controls.removeWhere((c) => c.id == id);
+    _select(null);
+    setState(() {});
+    unawaited(widget.model.save());
+  }
+
+  Future<void> _pickKey() async {
+    final c = _selected;
+    if (c == null) return;
+    final result = await showKeyPicker(
+      context,
+      allowMouse: true,
+      currentCode: c.code,
+      currentButton: c.button,
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      c.type = result.type;
+      if (result.type == ControlType.mouse) {
+        c.button = result.value;
+        c.code = null;
+      } else {
+        c.code = result.value;
+        c.button = null;
+      }
+      // Let the label follow the new binding instead of showing the old one.
+      c.label = null;
+    });
+    unawaited(widget.model.save());
+  }
+
+  void _restoreDefault() {
+    widget.model.resetToDefault();
+    _select(null);
+    setState(() {});
+  }
+
+  void _done() {
+    _select(null);
+    widget.model.setMode(KeyMappingMode.active);
+  }
+
+  Widget _toolButton(IconData icon, String label, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: Colors.white.withOpacity(0.9), size: 16),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                color: Colors.white.withOpacity(0.9),
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -103,6 +221,60 @@ class _KeyMappingOverlayState extends State<KeyMappingOverlay> {
         for (final c in controls) {
           final widgetForControl = _buildControl(c, box, short, editing);
           if (widgetForControl != null) children.add(widgetForControl);
+        }
+
+        if (editing) {
+          // Toolbar on top, property card at the bottom: the middle of the
+          // screen stays free for dragging, which is where the hands are.
+          children.add(Positioned(
+            top: 6,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xF21F1F1F),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.white24, width: 0.5),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _toolButton(Icons.add, 'Add', _addControl),
+                    _toolButton(Icons.restore, 'Reset', _restoreDefault),
+                    _toolButton(Icons.check, 'Done', _done),
+                  ],
+                ),
+              ),
+            ),
+          ));
+
+          final sel = _selected;
+          if (sel != null) {
+            children.add(Positioned(
+              left: 0,
+              right: 0,
+              bottom: 6,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: LayoutEditorSheet(
+                      control: sel,
+                      onChanged: () {
+                        setState(() {});
+                        _scheduleSave();
+                      },
+                      onDelete: _deleteSelected,
+                      onPickKey: _pickKey,
+                    ),
+                  ),
+                ),
+              ),
+            ));
+          }
         }
 
         return Listener(
@@ -197,4 +369,93 @@ class _KeyMappingOverlayState extends State<KeyMappingOverlay> {
       child: child,
     );
   }
+}
+
+/// The session-bar entry point: one sheet with the switch, the editor entry,
+/// opacity and reset. Keeping it in one sheet rather than three toolbar buttons
+/// keeps the bar from overflowing on a narrow screen.
+Future<void> showKeyMappingMenu(
+  BuildContext context,
+  KeyMappingModel model,
+) {
+  const titleStyle = TextStyle(color: Colors.white, fontSize: 14);
+
+  return showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: MyTheme.canvasColor,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setSheetState) {
+        final enabled = model.enabled;
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SwitchListTile(
+                value: enabled,
+                activeColor: MyTheme.accent,
+                title: Text(translate('Key mapping'), style: titleStyle),
+                onChanged: (v) {
+                  model.setMode(
+                      v ? KeyMappingMode.active : KeyMappingMode.disabled);
+                  setSheetState(() {});
+                },
+              ),
+              if (enabled) ...[
+                ListTile(
+                  leading: const Icon(Icons.edit,
+                      color: Colors.white70, size: 20),
+                  title: Text(translate('Edit layout'), style: titleStyle),
+                  trailing:
+                      const Icon(Icons.chevron_right, color: Colors.white38),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    model.setMode(KeyMappingMode.editing);
+                  },
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      Text(translate('Opacity'),
+                          style: TextStyle(
+                              color: Colors.white.withOpacity(0.7),
+                              fontSize: 12)),
+                      Expanded(
+                        child: SizedBox(
+                          height: 30,
+                          child: Slider(
+                            value: model.layout.value.globalOpacity,
+                            min: 0.15,
+                            max: 0.9,
+                            activeColor: MyTheme.accent,
+                            inactiveColor: Colors.white24,
+                            onChanged: (v) {
+                              model.layout.value.globalOpacity = v;
+                              // Re-emit so the layer repaints while dragging.
+                              model.touch();
+                              setSheetState(() {});
+                            },
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.restore,
+                      color: Colors.white70, size: 20),
+                  title: Text(translate('Restore default'),
+                      style: titleStyle),
+                  onTap: () {
+                    model.resetToDefault();
+                    setSheetState(() {});
+                  },
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    ),
+  );
 }

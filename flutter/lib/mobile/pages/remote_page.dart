@@ -726,13 +726,15 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                 // narrow portrait screen.
                                 constraints: const BoxConstraints(
                                     minWidth: 44, minHeight: 44),
-                                onPressed: () {
-                                  _keyMapping.toggle();
+                                onPressed: () async {
+                                  await showKeyMappingMenu(
+                                      context, _keyMapping);
+                                  if (!mounted) return;
                                   // Same focus rule as the show-desktop button:
                                   // hardware keys are delivered through
-                                  // _physicalFocusNode, and a tap that moved
-                                  // focus would silence every later key press.
-                                  // Skip it while the soft keyboard owns focus.
+                                  // _physicalFocusNode, and the sheet took focus
+                                  // away, so hand it back. Skip it while the soft
+                                  // keyboard owns focus.
                                   if (!_mobileFocusNode.hasFocus) {
                                     _physicalFocusNode.requestFocus();
                                   }

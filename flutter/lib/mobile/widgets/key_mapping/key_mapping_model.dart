@@ -444,8 +444,12 @@ class KeyMappingModel {
     releaseAll();
     _watchdog?.cancel();
     _watchdog = null;
-    mode.dispose();
-    layout.dispose();
+    // The two notifiers are intentionally NOT disposed here. Child widgets tear
+    // down after their parent State does, so ControlJoystick.dispose() and the
+    // overlay's own listener removal still run against them - and Flutter
+    // asserts on addListener after dispose, not on removeListener, which makes
+    // this an ordering trap rather than a leak. The model itself is unreachable
+    // once the page is gone, so nothing outlives it.
   }
 
   // ------------------------------------------------------------------ sending
@@ -596,5 +600,12 @@ class KeyMappingModel {
     releaseAll();
     layout.value = KeyMappingLayout.fallback();
     unawaited(save());
+  }
+
+  /// Re-emit the layout so listeners rebuild after a field was mutated in place
+  /// (global opacity, for instance). The copy also detaches the previous
+  /// instance, so nothing keeps editing a layout that is no longer displayed.
+  void touch() {
+    layout.value = layout.value.copy();
   }
 }
