@@ -726,3 +726,12 @@ extension WindowsTargetExt on int {
 }
 
 const kCheckSoftwareUpdateFinish = 'check_software_update_finish';
+
+/// Local option holding the mobile on-screen key mapping layout.
+/// The value is a single JSON object, see KeyMappingLayout.toJson().
+const kKeyMappingLocalKey = 'key-mapping-layout';
+
+/// Bumping this invalidates every stored layout and falls back to the
+/// built-in one. Do it whenever a field changes meaning, not when one is
+/// merely added.
+const kKeyMappingLayoutVersion = 1;

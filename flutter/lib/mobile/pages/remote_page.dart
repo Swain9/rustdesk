@@ -8,6 +8,8 @@ import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse_widgets.dart';
 import 'package:flutter_hbb/mobile/widgets/gesture_help.dart';
+import 'package:flutter_hbb/mobile/widgets/key_mapping/key_mapping_model.dart';
+import 'package:flutter_hbb/mobile/widgets/key_mapping/key_mapping_overlay.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_keyboard_visibility/flutter_keyboard_visibility.dart';
 import 'package:get/get.dart';
@@ -109,6 +111,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   InputModel get inputModel => gFFI.inputModel;
   SessionID get sessionId => gFFI.sessionId;
 
+  /// On-screen key mapping layer. Owned here rather than on FFI so its lifetime
+  /// is exactly one session page -- no state survives a reconnect, and the
+  /// stored layout is re-read each time the page is built.
+  late final KeyMappingModel _keyMapping = KeyMappingModel(inputModel);
+
   final TextEditingController _textController =
       TextEditingController(text: initText);
 
@@ -170,6 +177,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
     inputModel.keyboardInputAllowed = true;
 
+    // Layout only. The mapping itself always starts disabled: a layer that was
+    // left on last session would cover the canvas on the next connect before the
+    // user could see what they are doing.
+    _keyMapping.load();
+
     // Wayland sessions may use clipboard-based text input on the controlled side.
     // Require explicit user confirmation before allowing soft-keyboard and
     // clipboard-assisted text input. Physical keyboard events are not gated here.
@@ -197,6 +209,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     unawaited(bind.sessionClose(sessionId: sessionId));
     // https://github.com/flutter/flutter/issues/64935
     super.dispose();
+    // After super.dispose(), before any await: a key still held here would stay
+    // held on the remote after the session is gone, and there would be nothing
+    // left to release it. The notifier teardown also has to happen after
+    // super.dispose() so no builder is still listening to it.
+    _keyMapping.dispose();
     gFFI.dialogManager.hideMobileActionsOverlay(store: false);
     gFFI.inputModel.listenToMouse(false);
     gFFI.imageModel.disposeImage();
@@ -224,6 +241,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // A finger can be held on a walk button when a call comes in or the app is
+    // backgrounded. No pointer-up is delivered in that case, so flush here or
+    // the character keeps walking while the phone rings.
+    if (state != AppLifecycleState.resumed) {
+      _keyMapping.releaseAll();
+    }
     if (state == AppLifecycleState.resumed) {
       trySyncClipboard();
     }
@@ -684,6 +707,40 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                             ),
                           )
                         ]) +
+                  // Key mapping. Offered only when the peer actually accepts
+                  // keyboard and mouse input -- a button that cannot act is
+                  // worse than no button.
+                  (isWeb || ffiModel.viewOnly || !ffiModel.keyboard
+                      ? []
+                      : <Widget>[
+                          ExcludeFocus(
+                            child: ValueListenableBuilder<KeyMappingMode>(
+                              valueListenable: _keyMapping.mode,
+                              builder: (context, mode, _) => IconButton(
+                                color: Colors.white,
+                                icon: Icon(mode == KeyMappingMode.disabled
+                                    ? Icons.gamepad_outlined
+                                    : Icons.gamepad),
+                                // 44 instead of the default 48: this bar now
+                                // carries seven actions, and 7 x 48 overflows a
+                                // narrow portrait screen.
+                                constraints: const BoxConstraints(
+                                    minWidth: 44, minHeight: 44),
+                                onPressed: () {
+                                  _keyMapping.toggle();
+                                  // Same focus rule as the show-desktop button:
+                                  // hardware keys are delivered through
+                                  // _physicalFocusNode, and a tap that moved
+                                  // focus would silence every later key press.
+                                  // Skip it while the soft keyboard owns focus.
+                                  if (!_mobileFocusNode.hasFocus) {
+                                    _physicalFocusNode.requestFocus();
+                                  }
+                                },
+                              ),
+                            ),
+                          )
+                        ]) +
                   [
                     IconButton(
                       color: Colors.white,
@@ -775,6 +832,17 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               ffi: gFFI,
             ));
           }
+          // Last, so the mapping buttons win the hit test over the virtual mouse
+          // handle where the two overlap. Disabled renders an empty box, which
+          // takes no hits and leaves the canvas exactly as it was.
+          paints.add(Positioned.fill(
+            child: ValueListenableBuilder<KeyMappingMode>(
+              valueListenable: _keyMapping.mode,
+              builder: (context, mode, _) => mode == KeyMappingMode.disabled
+                  ? const SizedBox.shrink()
+                  : KeyMappingOverlay(model: _keyMapping),
+            ),
+          ));
           return paints;
         }()));
   }
