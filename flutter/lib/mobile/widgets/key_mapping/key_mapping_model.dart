@@ -415,10 +415,6 @@ class KeyMappingModel {
   final Map<String, int> _keyRefs = <String, int>{};
   final Map<MouseButtons, int> _buttonRefs = <MouseButtons, int>{};
 
-  /// Last-resort safety net. Cleared by [_maybeStopWatchdog] as soon as
-  /// nothing is held.
-  Timer? _watchdog;
-
   bool get enabled => mode.value != KeyMappingMode.disabled;
   bool get editing => mode.value == KeyMappingMode.editing;
 
@@ -437,13 +433,21 @@ class KeyMappingModel {
     if (mode.value == next) return;
     // never carry a held key across a mode change
     releaseAll();
+    if (next != KeyMappingMode.disabled) {
+      // sendMobileRelativeMouseMove() returns early unless relative mode is on
+      // (input_model.dart:1519), so the view pad would be a dead rectangle
+      // without this. Turning it on here is the only way the layer is usable
+      // out of the box; it is deliberately not turned back off, because that
+      // would silently change a setting the user may have had on before.
+      if (inputModel.isRelativeMouseModeSupported) {
+        inputModel.setRelativeMouseMode(true);
+      }
+    }
     mode.value = next;
   }
 
   void dispose() {
     releaseAll();
-    _watchdog?.cancel();
-    _watchdog = null;
     // The two notifiers are intentionally NOT disposed here. Child widgets tear
     // down after their parent State does, so ControlJoystick.dispose() and the
     // overlay's own listener removal still run against them - and Flutter
@@ -464,7 +468,6 @@ class KeyMappingModel {
     if (refs == 1) {
       // press: false is mandatory here. See the header comment.
       inputModel.inputKey(code, down: true, press: false);
-      _startWatchdog();
     }
   }
 
@@ -477,7 +480,6 @@ class KeyMappingModel {
     }
     _keyRefs.remove(code);
     inputModel.inputKey(code, down: false, press: false);
-    _maybeStopWatchdog();
   }
 
   /// A single key stroke, down+up in one message.
@@ -492,7 +494,6 @@ class KeyMappingModel {
     _buttonRefs[button] = refs;
     if (refs == 1) {
       inputModel.sendMouse('down', button);
-      _startWatchdog();
     }
   }
 
@@ -505,7 +506,6 @@ class KeyMappingModel {
     }
     _buttonRefs.remove(button);
     inputModel.sendMouse('up', button);
-    _maybeStopWatchdog();
   }
 
   bool isKeyHeld(String code) => (_keyRefs[code] ?? 0) > 0;
@@ -525,8 +525,6 @@ class KeyMappingModel {
     }
     _keyRefs.clear();
     _buttonRefs.clear();
-    _watchdog?.cancel();
-    _watchdog = null;
   }
 
   /// Relative mouse movement for the view pad. Fractional deltas are kept
@@ -537,27 +535,11 @@ class KeyMappingModel {
     inputModel.sendMobileRelativeMouseMove(dx * sensitivity, dy * sensitivity);
   }
 
-  // ----------------------------------------------------------------- watchdog
-  //
-  // The overlay flushes on pointer-up and on lifecycle changes, so this timer
-  // should never fire in practice. It exists for the one case neither of those
-  // catches: a pointer whose up event was delivered to a different route than
-  // its down (a dialog pushed over the session, for example).
-
-  void _startWatchdog() {
-    _watchdog ??= Timer.periodic(const Duration(seconds: 3), (_) {
-      if (!hasHeldInput) {
-        _watchdog?.cancel();
-        _watchdog = null;
-      }
-    });
-  }
-
-  void _maybeStopWatchdog() {
-    if (hasHeldInput) return;
-    _watchdog?.cancel();
-    _watchdog = null;
-  }
+  // No watchdog timer here on purpose. A timer cannot tell "the user is holding
+  // W for ten seconds" from "the up event was lost", so any timeout either fires
+  // on legitimate holds or never fires at all. The case it was meant to cover -
+  // a pointer whose up event went somewhere else - is handled at the source: the
+  // overlay tracks the live pointer set and flushes when it empties.
 
   // -------------------------------------------------------------- persistence
 

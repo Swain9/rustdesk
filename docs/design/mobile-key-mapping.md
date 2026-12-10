@@ -444,7 +444,9 @@ onPointerUp / onPointerCancel:
 | overlay 被销毁 | `dispose()` |
 | 退出会话 / 切到编辑态 / 关闭映射 | 手柄图标回调、`clientClose` 前 |
 
-再加一层保险：`KeyMappingModel` 持有一个 1 秒的 `Timer.periodic`，仅在 `_heldKeys` 或 `_heldButtons` 非空时启动，检查"已按下的键是否还有活跃指针"；无则释放。这一层是给上面四个时机都没覆盖到的意外兜底。
+第五道是一个**指针集合**：overlay 最外层挂一个 `HitTestBehavior.translucent` 的 `Listener`，记录当前落在这一层里的指针；集合变空而模型里还有按住的东西时，说明某个 up 事件走丢了（弹窗抢了路由、指针换了投递目标），立即 `releaseAll()`。
+
+不做定时器兜底。定时器分不清"用户就是按了十秒 W"和"up 事件丢了"，任何超时要么打断正常长按、要么永远不会触发 —— 这个判断只能靠指针集合。
 
 > 没有这一节，用户会遇到的最典型故障是：接了个电话，回来人物一直在原地转圈。
 

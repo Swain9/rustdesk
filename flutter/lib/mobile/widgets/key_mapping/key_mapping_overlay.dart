@@ -302,8 +302,10 @@ class _KeyMappingOverlayState extends State<KeyMappingOverlay> {
     if (w <= 0 || h <= 0) return null;
 
     // A view pad on a peer that cannot do relative movement would send deltas
-    // the host ignores. Hide it rather than leave a dead rectangle on screen.
-    if (c.type == ControlType.viewpad &&
+    // the host ignores. Hidden at runtime, but still shown while editing so it
+    // can be seen and deleted instead of silently disappearing from the list.
+    if (!editing &&
+        c.type == ControlType.viewpad &&
         !widget.model.inputModel.isRelativeMouseModeSupported) {
       return null;
     }
