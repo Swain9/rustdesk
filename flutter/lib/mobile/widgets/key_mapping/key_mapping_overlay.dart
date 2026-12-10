@@ -392,7 +392,8 @@ Future<void> showKeyMappingMenu(
             children: [
               SwitchListTile(
                 value: enabled,
-                activeColor: MyTheme.accent,
+                // No activeColor: the property was renamed across Flutter
+                // versions and this build does not pin one.
                 title: Text(translate('Key mapping'), style: titleStyle),
                 onChanged: (v) {
                   model.setMode(
@@ -421,21 +422,18 @@ Future<void> showKeyMappingMenu(
                               color: Colors.white.withOpacity(0.7),
                               fontSize: 12)),
                       Expanded(
-                        child: SizedBox(
-                          height: 30,
-                          child: Slider(
-                            value: model.layout.value.globalOpacity,
-                            min: 0.15,
-                            max: 0.9,
-                            activeColor: MyTheme.accent,
-                            inactiveColor: Colors.white24,
-                            onChanged: (v) {
-                              model.layout.value.globalOpacity = v;
-                              // Re-emit so the layer repaints while dragging.
-                              model.touch();
-                              setSheetState(() {});
-                            },
-                          ),
+                        child: Slider(
+                          value: model.layout.value.globalOpacity,
+                          min: 0.15,
+                          max: 0.9,
+                          activeColor: MyTheme.accent,
+                          inactiveColor: Colors.white24,
+                          onChanged: (v) {
+                            model.layout.value.globalOpacity = v;
+                            // Re-emit so the layer repaints while dragging.
+                            model.touch();
+                            setSheetState(() {});
+                          },
                         ),
                       ),
                     ],

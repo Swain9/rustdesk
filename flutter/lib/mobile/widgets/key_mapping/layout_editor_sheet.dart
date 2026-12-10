@@ -226,16 +226,13 @@ class LayoutEditorSheet extends StatelessWidget {
           ),
         ),
         Expanded(
-          child: SizedBox(
-            height: 28,
-            child: Slider(
-              value: value.clamp(min, max).toDouble(),
-              min: min,
-              max: max,
-              activeColor: MyTheme.accent,
-              inactiveColor: Colors.white24,
-              onChanged: onChange,
-            ),
+          child: Slider(
+            value: value.clamp(min, max).toDouble(),
+            min: min,
+            max: max,
+            activeColor: MyTheme.accent,
+            inactiveColor: Colors.white24,
+            onChanged: onChange,
           ),
         ),
       ],

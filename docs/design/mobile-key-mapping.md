@@ -1,9 +1,9 @@
 # 移动端按键映射（触屏手柄）设计
 
-状态：待评审
+状态：V1 已实现，等 CI 编译验证
 作者：小一
 日期：2026-12-10
-分支：`feat/mobile-gamepad`
+分支：`feat/mobile-edge-scroll`（当前），计划切 `feat/mobile-gamepad`
 
 ---
 
@@ -466,16 +466,18 @@ onPointerUp / onPointerCancel:
 
 新增（`flutter/lib/mobile/widgets/key_mapping/`）：
 
-| 文件 | 行数估计 | 职责 |
+| 文件 | 行数（实际） | 职责 |
 |---|---|---|
-| `key_mapping_model.dart` | ~260 | 布局 JSON 的读写、`KeyMappingModel` 事件出口、卡键保险 |
-| `key_mapping_overlay.dart` | ~320 | 容器：LayoutBuilder、图层循环、三态切换、编辑态手势 |
-| `control_key.dart` | ~170 | 单键与鼠标键按钮（`Listener` + 按下高亮） |
-| `control_joystick.dart` | ~200 | 8 向摇杆，双轴阈值，差集下发 |
-| `control_dpad.dart` | ~120 | 四键方向盘，复用 `ControlKey`，支持十字 / 田字排布 |
-| `control_viewpad.dart` | ~150 | 视角区，右键保持 + 相对移动，矩形尺寸可调 |
-| `layout_editor_sheet.dart` | ~280 | 底部编辑面板：键位选择、尺寸、透明度、删除 |
-| `key_picker.dart` | ~160 | 键位选择器（分组：字母 / 数字 / 功能键 / 方向 / 鼠标键） |
+| `key_mapping_model.dart` | 611 | 布局 JSON 的读写、`KeyMappingModel` 事件出口、卡键保险 |
+| `key_mapping_overlay.dart` | 459 | 容器：LayoutBuilder、图层循环、三态切换、编辑态工具栏与手势 |
+| `control_key.dart` | 152 | 单键与鼠标键按钮（`Listener` + 按下高亮） |
+| `control_joystick.dart` | 183 | 8 向摇杆，双轴阈值，差集下发 |
+| `control_dpad.dart` | 123 | 四键方向盘，复用 `ControlKey`，支持十字 / 田字排布 |
+| `control_viewpad.dart` | 162 | 视角区，右键保持 + 相对移动，矩形尺寸可调 |
+| `layout_editor_sheet.dart` | 241 | 选中控件的属性卡：键位、尺寸、透明度、灵敏度、删除 |
+| `key_picker.dart` | 184 | 键位选择器（分组：字母 / 数字 / 功能键 / 方向 / 鼠标键） |
+
+合计 2115 行。
 
 修改：
 
@@ -619,7 +621,7 @@ if (!inputModel.isRelativeMouseModeSupported) {
 
 | 期 | 内容 | 预估 |
 |---|---|---|
-| V1 | §1.1 全部 7 项 | 新增约 1660 行 + 3 处修改 |
+| V1 | §1.1 全部 7 项 | 已实现：新增 2115 行 + 2 处修改 |
 | V2 | 组合键、多套方案、分享码、显示鼠标时自动隐藏、按键长按重复（可选的"按住连续触发"，只对方向键开放） | — |
 
 V1 内部建议拆两次提交：先 `model + overlay + key + joystick + dpad`（能跑通走位和数字键、鼠标键），再 `viewpad + editor`（视角和自定义）。
