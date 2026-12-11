@@ -2244,6 +2244,10 @@ class CanvasModel with ChangeNotifier {
   // image scale
   double _scale = 1.0;
   bool _locked = false;
+  // Game mode. While a mouse button is held the pointer is steering a camera,
+  // not pointing at something, so a canvas that pans on edge contact drags the
+  // whole scene out from under the camera. See [_edgeTractionMouse].
+  bool _gameMode = false;
   double _devicePixelRatio = 1.0;
   Size _size = Size.zero;
   // the tabbar over the image
@@ -2299,12 +2303,14 @@ class CanvasModel with ChangeNotifier {
 
   CanvasModel(this.parent) {
     sessionId = parent.target!.sessionId;
+    _gameMode = bind.mainGetLocalOption(key: kGameModeLocalKey) == '1';
   }
 
   double get x => _x;
   double get y => _y;
   double get scale => _scale;
   bool get locked => _locked;
+  bool get gameMode => _gameMode;
   double get devicePixelRatio => _devicePixelRatio;
   Size get size => _size;
   ScrollStyle get scrollStyle => _scrollStyle;
@@ -2319,6 +2325,21 @@ class CanvasModel with ChangeNotifier {
     // not resume at full speed.
     _resetEdgeTraction();
     notifyListeners();
+  }
+
+  /// Game mode keeps the canvas still for as long as a mouse button is held.
+  ///
+  /// Nothing else changes: the pointer still moves on the remote, the remote
+  /// game still receives the movement, and the view still turns. Only the local
+  /// panning is suppressed, which is what stops the scene from sliding out from
+  /// under a drag that is meant to steer a camera.
+  void setGameMode(bool value) {
+    if (_gameMode == value) return;
+    _gameMode = value;
+    _resetEdgeTraction();
+    notifyListeners();
+    unawaited(bind.mainSetLocalOption(
+        key: kGameModeLocalKey, value: value ? '1' : '0'));
   }
 
   void _resetEdgeTraction() {
@@ -2634,6 +2655,15 @@ class CanvasModel with ChangeNotifier {
   /// view away: without fresh outward pushes there is no speed to speak of.
   void _edgeTractionMouse(double x, double y) {
     if (locked) return;
+    // Game mode: a held button means the pointer is steering a camera. Panning
+    // here would slide the scene under the camera mid-drag, which reads as the
+    // view refusing to turn smoothly. Holding the canvas still is the whole
+    // point of the mode, so this has to be checked before any ramp bookkeeping.
+    if (_gameMode &&
+        (parent.target?.inputModel.anyMouseButtonHeld ?? false)) {
+      _resetEdgeTraction();
+      return;
+    }
     if (!x.isFinite || !y.isFinite) return;
 
     final dw = getDisplayWidth() * _scale;

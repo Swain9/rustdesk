@@ -826,5 +826,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("install-directory-not-empty-tip", "所选文件夹不为空。安装可能删除现有数据。建议选择其他文件夹。"),
         ("Request approval", "请求批准"),
         ("Forever", "永久"),
+        ("Game mode", "游戏模式"),
+        ("Keep the canvas still while a mouse button is held", "按住鼠标键时，画面不跟随平移"),
+        ("Key mapping", "按键映射"),
+        ("Edit layout", "编辑布局"),
+        ("Opacity", "透明度"),
+        ("Restore default", "恢复默认"),
     ].iter().cloned().collect();
 }

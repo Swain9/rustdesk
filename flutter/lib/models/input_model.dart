@@ -463,6 +463,16 @@ class InputModel {
   Offset lastMousePos = Offset.zero;
   int _lastWheelTsUs = 0;
 
+  // Buttons held down right now, tracked per input path. Senders built on
+  // sessionSendMouse (the on-screen mapping layer, the tap/drag helpers) name an
+  // explicit MouseButtons value; the physical pointer path only carries the raw
+  // button mask. Both feed [anyMouseButtonHeld].
+  //
+  // Deliberately separate from [_pressedMouseButtons]: that one is only
+  // maintained on desktop and the relative-mouse bookkeeping depends on it.
+  final Set<MouseButtons> _heldMouseButtons = <MouseButtons>{};
+  int _heldMouseMask = 0;
+
   // Wheel acceleration thresholds.
   static const int _wheelAccelFastThresholdUs = 40000; // 40ms
   static const int _wheelAccelMediumThresholdUs = 80000; // 80ms
@@ -491,6 +501,16 @@ class InputModel {
   bool keyboardInputAllowed = true;
 
   bool get keyboardPerm => parent.target!.ffiModel.keyboard;
+
+  /// True while any mouse button is held, from the on-screen layer or from a
+  /// physical mouse.
+  ///
+  /// The canvas reads this in game mode: a held button means the pointer is
+  /// steering a camera, and panning the view would drag the scene out from under
+  /// it.
+  bool get anyMouseButtonHeld =>
+      _heldMouseButtons.isNotEmpty || _heldMouseMask != 0;
+
   String get id => parent.target?.id ?? '';
   String? get peerPlatform => parent.target?.ffiModel.pi.platform;
   String get peerVersion => parent.target?.ffiModel.pi.version ?? '';
@@ -1450,6 +1470,11 @@ class InputModel {
   /// Used for side button releases that must go through even if permissions
   /// changed after the matching down was sent.
   Future<void> _sendMouseUnchecked(String type, MouseButtons button) async {
+    if (type == 'down') {
+      _heldMouseButtons.add(button);
+    } else if (type == 'up') {
+      _heldMouseButtons.remove(button);
+    }
     await bind.sessionSendMouse(
         sessionId: sessionId,
         msg: json.encode(modify({'type': type, 'buttons': button.value})));
@@ -1479,6 +1504,11 @@ class InputModel {
     // Fix status
     if (!enter) {
       resetModifiers();
+      // The pointer left the canvas, so no up event is coming for whatever was
+      // held. Clearing here keeps a lost up from freezing the canvas in game
+      // mode for the rest of the session.
+      _heldMouseButtons.clear();
+      _heldMouseMask = 0;
     }
     _relativeMouse.onEnterOrLeaveImage(enter);
     _flingTimer?.cancel();
@@ -2212,6 +2242,14 @@ class InputModel {
 
     if (buttons is int) {
       evt['buttons'] = mouseButtonsToPeer(buttons);
+      // Tracked on every platform. _pressedMouseButtons below stays desktop-only
+      // because the relative-mouse bookkeeping depends on it, but the canvas
+      // needs to know about a held button on mobile too.
+      if (type == kMouseEventTypeDown) {
+        _heldMouseMask |= buttons;
+      } else if (type == kMouseEventTypeUp) {
+        _heldMouseMask &= ~buttons;
+      }
       if ((isDesktop || isWebDesktop) &&
           type == kMouseEventTypeDown &&
           evt['buttons'] != '') {

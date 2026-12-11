@@ -26,6 +26,7 @@
 | G5 | 布局可自定义 | 进入编辑态后拖动位置、改绑键位、改标签、删按键、加按键 |
 | G6 | 布局持久化 | 存本地配置，重启/重连后原样恢复 |
 | G7 | 全局透明度 | 一条滑块，避免按键挡视线 |
+| G8 | 游戏模式 | 会话级开关：按住鼠标键期间画布不跟随光标平移，专治 3D 转视角时画面乱滑（见 §6.5） |
 
 ### 1.2 本版不做
 
@@ -450,7 +451,34 @@ onPointerUp / onPointerCancel:
 
 > 没有这一节，用户会遇到的最典型故障是：接了个电话，回来人物一直在原地转圈。
 
-### 6.5 与画布的关系
+### 6.5 游戏模式：按住鼠标键时不平移画布
+
+**问题**：3D 游戏里按住右键拖动是转视角。但远端光标会跟着移动，跑到画面边缘就触发画布平移，视野在转的同时整个世界在滑走 —— 转视角的手感被彻底破坏。
+
+**做法**：新增一个会话级开关「游戏模式」。开启后，只要有鼠标键处于按下状态，`CanvasModel._edgeTractionMouse()` 直接返回，画布不动。
+
+**只做这一件事**。不拦截输入、不改增量、不动远端光标：
+
+| | 游戏模式关 | 游戏模式开 + 按住 |
+|---|---|---|
+| 远端光标 | 跟着移动 | 一样跟着移动（到边界被系统裁切） |
+| 远端游戏收到的增量 | 正常 | 正常，视角照转 |
+| 本地画布平移 | 到边缘就平移 | **不动** |
+
+**为什么不把远端光标也锁住**：`MOUSE_TYPE_MOVE_RELATIVE` 在服务端只做 `en.mouse_move_relative()`（`input_service.rs:1349`），没有回中；客户端也拿不到远端光标位置。要锁光标只能改 Rust 并在每次增量后补一次绝对移动 —— 而绝对移动会触发 `set_relative_mouse_active(false)`（`input_service.rs:1322`），把相对模式关掉，自相矛盾。所以光标位置这一层交给游戏自己处理（WOW 按住右键时会 ClipCursor 到窗口中心，本来就不跑）。
+
+**按键状态的来源**（这是实现的关键，两路都要覆盖）：
+
+| 输入路径 | 记录点 | 字段 |
+|---|---|---|
+| 虚拟按键 / 视角区 / tap 助手 | `InputModel._sendMouseUnchecked()` 的 `type == 'down'/'up'` | `_heldMouseButtons` |
+| 物理鼠标（蓝牙） | `InputModel.processEventToPeer()` 的 down/up | `_heldMouseMask` |
+
+两路汇成一个 `InputModel.anyMouseButtonHeld`。**没有复用 `_pressedMouseButtons`**：那个字段只在桌面端维护，是相对鼠标逻辑的依赖，移动端恒为 0，动它风险大。
+
+**清理**：`enterOrLeave(false)` 时把两个字段清零。否则一次丢掉的 up 事件会让画布在整个会话里永久拒绝平移。
+
+### 6.6 与画布的关系
 
 | 交互 | overlay 处于 active | overlay 处于 editing |
 |---|---|---|
@@ -486,8 +514,11 @@ onPointerUp / onPointerCancel:
 | 文件 | 改动 |
 |---|---|
 | `mobile/pages/remote_page.dart` | `getBodyForMobile()` 的 `paints` 追加一层；`getBottomAppBar()` 加手柄 `IconButton`；新增 `_showKeyMapping` 状态与 `_keyMappingModel` 生命周期 |
-| `flutter/lib/consts.dart` | 加 `kKeyMappingLocalKey = 'key-mapping-layout'` |
-| `src/lang/en.rs` / `zh_cn.rs` | 加 8 条文案（见 §7.5） |
+| `flutter/lib/consts.dart` | 加 `kKeyMappingLocalKey`、`kKeyMappingLayoutVersion`、`kGameModeLocalKey` |
+| `models/input_model.dart` | 加 `_heldMouseButtons` / `_heldMouseMask` 与 `anyMouseButtonHeld`；在 `_sendMouseUnchecked`、`processEventToPeer` 维护，`enterOrLeave(false)` 清零 |
+| `models/model.dart` | `CanvasModel` 加 `gameMode` 与持久化；`_edgeTractionMouse()` 在按住鼠标键时直接返回 |
+| `mobile/widgets/key_mapping/key_mapping_overlay.dart` | `showKeyMappingMenu()` 里加游戏模式开关（独立于映射开关，物理鼠标也受用） |
+| `src/lang/cn.rs` | 加 6 条中文文案（`en.rs` 不需要，缺 key 时回落原文） |
 
 ### 7.2 图层注入
 
@@ -607,6 +638,10 @@ if (!inputModel.isRelativeMouseModeSupported) {
 - [ ] 按住视角区滑动，视野连续转动，不跳变
 - [ ] 把视角区拖大/拖小后，只有矩形内的手指转视角，矩形外照常缩放画布
 - [ ] 视角区抬手后，远端右键确实抬起（远端开右键菜单验证）
+- [ ] 游戏模式开：按住视角区拖动到画面边缘，**画布不动**，视野继续转
+- [ ] 游戏模式开：蓝牙鼠标按住右键拖动，画布同样不动
+- [ ] 游戏模式开：松开按键后画布恢复可平移，且不会突然跳一段
+- [ ] 游戏模式关：平移行为与改动前完全一致
 - [ ] 按住 W 时下拉通知栏 / 接电话，回来后人物停止移动
 - [ ] 编辑态拖动按键，松手位置与手指一致，抖动 < 2px
 - [ ] 改绑键位后立即生效，标签同步

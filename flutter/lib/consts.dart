@@ -735,3 +735,8 @@ const kKeyMappingLocalKey = 'key-mapping-layout';
 /// built-in one. Do it whenever a field changes meaning, not when one is
 /// merely added.
 const kKeyMappingLayoutVersion = 1;
+
+/// Session-level toggle: while a mouse button is held, the pointer is steering
+/// a camera rather than pointing at something, so the canvas must not pan when
+/// the pointer reaches a border. Stored as '1' / '0'.
+const kGameModeLocalKey = 'game-mode';

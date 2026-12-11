@@ -388,10 +388,29 @@ Future<void> showKeyMappingMenu(
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setSheetState) {
         final enabled = model.enabled;
+        final gameMode = gFFI.canvasModel.gameMode;
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // Independent of the mapping layer: a physical mouse benefits
+              // just as much, so this switch stays available when the layer is
+              // off.
+              SwitchListTile(
+                value: gameMode,
+                title: Text(translate('Game mode'), style: titleStyle),
+                subtitle: Text(
+                  translate(
+                      'Keep the canvas still while a mouse button is held'),
+                  style: TextStyle(
+                      color: Colors.white.withOpacity(0.55), fontSize: 11),
+                ),
+                onChanged: (v) {
+                  gFFI.canvasModel.setGameMode(v);
+                  setSheetState(() {});
+                },
+              ),
+              const Divider(height: 1, color: Colors.white24),
               SwitchListTile(
                 value: enabled,
                 // No activeColor: the property was renamed across Flutter
