@@ -15,6 +15,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/models/input_model.dart';
 import 'key_mapping_model.dart';
 
 class ControlKey extends StatefulWidget {
