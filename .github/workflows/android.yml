@@ -177,11 +177,49 @@ jobs:
           mkdir -p ./flutter/android/app/src/main/jniLibs/arm64-v8a
           cp ./target/aarch64-linux-android/release/liblibrustdesk.so ./flutter/android/app/src/main/jniLibs/arm64-v8a/librustdesk.so
 
+      # Caching alone is not enough: a cold cache, or a failed cache save, puts
+      # the build straight back in front of Maven Central, which answers 429 to
+      # the shared runner IP often enough that :gradle:compileGroovy (Flutter's
+      # own Gradle plugin, which pins AGP 7.3.0) dies before any Dart is
+      # compiled. Both mirrors below were verified to serve the exact artifacts.
+      # Gradle falls through to the next repository when one fails, so adding
+      # them only ever removes a failure mode.
+      - name: Configure Maven mirrors
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/ci-mirrors.gradle" <<'EOF'
+          def mirrors = [
+            'https://maven-central.storage-download.googleapis.com/maven2/',
+            'https://maven.aliyun.com/repository/public',
+          ]
+
+          allprojects { p ->
+            p.buildscript.repositories { mirrors.each { u -> maven { url u } } }
+            p.repositories { mirrors.each { u -> maven { url u } } }
+          }
+          EOF
+
+          # flutter_tools/gradle is an included build and is compiled on its own.
+          # Give it the mirrors directly as well, in case init scripts do not
+          # reach included builds on this Gradle version.
+          FLUTTER_ROOT=$(dirname $(dirname $(which flutter)))
+          PLUGIN_BUILD="$FLUTTER_ROOT/packages/flutter_tools/gradle/build.gradle"
+          if [ -f "$PLUGIN_BUILD" ] &&
+             ! grep -q 'storage-download.googleapis.com' "$PLUGIN_BUILD"; then
+            {
+              echo ''
+              echo '// Injected by the build workflow: Maven Central rate-limits CI IPs.'
+              echo 'repositories {'
+              echo "    maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }"
+              echo "    maven { url 'https://maven.aliyun.com/repository/public' }"
+              echo '}'
+            } >> "$PLUGIN_BUILD"
+            echo "injected mirrors into $PLUGIN_BUILD"
+          fi
+
       # Without this every run is a cold Gradle home: the 200MB wrapper
-      # distribution plus the whole AGP dependency graph are re-downloaded, and
-      # Maven Central rate-limits the shared runner IP with "429 Too Many
-      # Requests" often enough to break builds for reasons unrelated to the
-      # commit under test.
+      # distribution plus the whole AGP dependency graph are re-downloaded.
       - name: Cache Gradle
         uses: actions/cache@v4
         with:
